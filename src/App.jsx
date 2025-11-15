@@ -22,10 +22,22 @@ const quotes = [
   { text: "인내는 쓰지만 그 열매는 달다.", author: "아리스토텔레스", tag: "일반" }
 ]
 
+const languages = [
+  { code: 'ko', name: '한국어', flag: '🇰🇷' },
+  { code: 'en', name: 'English', flag: '🇺🇸' },
+  { code: 'ja', name: '日本語', flag: '🇯🇵' },
+  { code: 'zh', name: '中文', flag: '🇨🇳' },
+  { code: 'es', name: 'Español', flag: '🇪🇸' }
+]
+
 function App() {
   const [keyword, setKeyword] = useState('')
   const [currentQuote, setCurrentQuote] = useState(null)
   const [savedQuotes, setSavedQuotes] = useState([])
+  const [selectedLanguage, setSelectedLanguage] = useState('ko')
+  const [useAI, setUseAI] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(null)
 
   // localStorage에서 저장된 명언 불러오기
   useEffect(() => {
@@ -40,7 +52,40 @@ function App() {
     localStorage.setItem('savedQuotes', JSON.stringify(savedQuotes))
   }, [savedQuotes])
 
-  const generateQuote = () => {
+  // GPT API를 사용한 명언 생성
+  const generateQuoteWithAI = async () => {
+    setLoading(true)
+    setError(null)
+    
+    try {
+      const response = await fetch('/api/generate-quote', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          keyword: keyword.trim() || null,
+          language: selectedLanguage
+        })
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.error || 'Failed to generate quote')
+      }
+
+      const data = await response.json()
+      setCurrentQuote(data)
+    } catch (err) {
+      setError(err.message)
+      console.error('Error generating quote:', err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // 하드코딩된 명언 생성 (기존 방식)
+  const generateQuoteFromLocal = () => {
     let filteredQuotes = []
     
     if (keyword.trim()) {
@@ -59,6 +104,14 @@ function App() {
     // 필터링된 명언 중 랜덤 선택
     const randomIndex = Math.floor(Math.random() * filteredQuotes.length)
     setCurrentQuote(filteredQuotes[randomIndex])
+  }
+
+  const generateQuote = () => {
+    if (useAI) {
+      generateQuoteWithAI()
+    } else {
+      generateQuoteFromLocal()
+    }
   }
 
   // 명언이 이미 저장되어 있는지 확인
@@ -85,24 +138,76 @@ function App() {
       <h1 className="title">오늘의 명언 생성기</h1>
       
       <div className="input-section">
+        <div className="mode-toggle">
+          <label className="toggle-label">
+            <input
+              type="checkbox"
+              checked={useAI}
+              onChange={(e) => setUseAI(e.target.checked)}
+              className="toggle-checkbox"
+            />
+            <span className="toggle-text">
+              {useAI ? '🤖 AI 생성' : '📚 로컬 명언'}
+            </span>
+          </label>
+        </div>
+
+        {useAI && (
+          <div className="language-selector">
+            <label className="language-label">언어 선택:</label>
+            <div className="language-buttons">
+              {languages.map((lang) => (
+                <button
+                  key={lang.code}
+                  className={`language-button ${selectedLanguage === lang.code ? 'active' : ''}`}
+                  onClick={() => setSelectedLanguage(lang.code)}
+                >
+                  {lang.flag} {lang.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <input
           type="text"
           className="keyword-input"
-          placeholder="주제나 감정 키워드를 입력하세요 (예: 성공, 도전, 휴식)"
+          placeholder={useAI 
+            ? "주제나 감정 키워드를 입력하세요 (선택사항)" 
+            : "주제나 감정 키워드를 입력하세요 (예: 성공, 도전, 휴식)"}
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
-          onKeyPress={(e) => e.key === 'Enter' && generateQuote()}
+          onKeyPress={(e) => e.key === 'Enter' && !loading && generateQuote()}
+          disabled={loading}
         />
-        <button className="generate-button" onClick={generateQuote}>
-          명언 생성하기
+        <button 
+          className="generate-button" 
+          onClick={generateQuote}
+          disabled={loading}
+        >
+          {loading ? '⏳ 생성 중...' : '명언 생성하기'}
         </button>
+
+        {error && (
+          <div className="error-message">
+            ⚠️ {error}
+          </div>
+        )}
       </div>
 
       {currentQuote && (
         <div className="quote-card">
           <p className="quote-text">"{currentQuote.text}"</p>
           <p className="quote-author">- {currentQuote.author}</p>
-          <span className="quote-tag">{currentQuote.tag}</span>
+          <div className="quote-meta">
+            <span className="quote-tag">{currentQuote.tag}</span>
+            {currentQuote.language && (
+              <span className="quote-language">
+                {languages.find(l => l.code === currentQuote.language)?.flag || ''}
+                {languages.find(l => l.code === currentQuote.language)?.name || currentQuote.language}
+              </span>
+            )}
+          </div>
           {!isQuoteSaved(currentQuote) ? (
             <button className="save-button" onClick={saveQuote}>
               💾 저장하기
